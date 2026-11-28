@@ -1,0 +1,14 @@
+{
+  "name": "is-my-code-shit",
+  "owner": {
+    "name": "musetee"
+  },
+  "description": "is-my-code-shit: fast, blunt, read-only repository roast and reinvented-wheel check for Claude Code, Antigravity, Codex, and Devin.",
+  "plugins": [
+    {
+      "name": "is-my-code-shit",
+      "source": "./",
+      "description": "Zero-dependency repository X-ray and blunt architecture/wheel-reinvention roast."
+    }
+  ]
+}

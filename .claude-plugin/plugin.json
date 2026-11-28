@@ -1,0 +1,13 @@
+{
+  "name": "is-my-code-shit",
+  "version": "1.0.0",
+  "description": "Fast, blunt, read-only architecture roast and reinvented-wheel check for any local repository or GitHub URL. Works in Claude Code, Antigravity, Codex, and Devin.",
+  "author": {
+    "name": "musetee"
+  },
+  "license": "MIT",
+  "repository": "https://github.com/musetee/is-my-code-shit",
+  "skills": [
+    "./skills/"
+  ]
+}
