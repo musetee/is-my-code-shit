@@ -56,9 +56,14 @@ def is_test_path(path: str) -> bool:
     )
 
 
+def get_ext(name: str) -> str:
+    if "." not in name or (name.startswith(".") and "." not in name[1:]):
+        return ""
+    return name.rsplit(".", 1)[-1].lower()
+
+
 def classify(path: str) -> str:
-    name = path.rsplit("/", 1)[-1]
-    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    ext = get_ext(path.rsplit("/", 1)[-1])
     if ext in CODE_EXTS:
         return "test" if is_test_path(path) else "code"
     if ext in DOC_EXTS:
@@ -70,15 +75,18 @@ def classify(path: str) -> str:
 
 def is_agent_doc(path: str) -> bool:
     name = path.rsplit("/", 1)[-1]
-    return name in ("AGENTS.md", "CLAUDE.md", "SKILL.md", "plugin.json", "marketplace.json") or "/skills/" in f"/{path}"
+    if name in ("AGENTS.md", "CLAUDE.md", "SKILL.md", "plugin.json", "marketplace.json"):
+        return True
+    return "/skills/" in f"/{path}" and classify(path) == "doc"
 
 
 def is_wheel_magnet(path: str) -> bool:
     if classify(path) != "code":
         return False
     name = path.rsplit("/", 1)[-1]
-    stem = name.rsplit(".", 1)[0].lower()
-    return stem in WHEEL_STEMS
+    stem = name.rsplit(".", 1)[0]
+    tokens = re.split(r"[^a-z0-9]+", re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", stem).lower())
+    return any(t in WHEEL_STEMS for t in tokens if t)
 
 
 def run_cmd(cmd: list[str], cwd: Path | None = None) -> str | None:
@@ -126,23 +134,31 @@ def scan_python_ast(root: Path, rel_paths: list[str], top: int) -> list[dict]:
 
 def _max_nesting(node: ast.AST, cur: int = 0) -> int:
     best = cur
+    elif_child = (
+        node.orelse[0]
+        if isinstance(node, ast.If)
+        and len(node.orelse) == 1
+        and isinstance(node.orelse[0], ast.If)
+        and getattr(node.orelse[0], "col_offset", -1) == getattr(node, "col_offset", -2)
+        else None
+    )
     for child in ast.iter_child_nodes(node):
-        inc = 1 if isinstance(child, (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.With, ast.AsyncWith)) else 0
+        if child is elif_child:
+            inc = 0
+        elif isinstance(child, (ast.If, ast.For, ast.AsyncFor, ast.While, ast.Try, ast.With, ast.AsyncWith)):
+            inc = 1
+        else:
+            inc = 0
         best = max(best, _max_nesting(child, cur + inc))
     return best
 
 
-def read_manifests(root: Path) -> dict:
-    manifests = {}
-    for name in ("pyproject.toml", "package.json", "go.mod", "Cargo.toml", "requirements.txt"):
-        p = root / name
-        if p.is_file():
-            try:
-                text = p.read_text(encoding="utf-8", errors="ignore")
-                manifests[name] = text[:3000]
-            except OSError:
-                pass
-    return manifests
+def find_manifests(root: Path) -> list[str]:
+    return [
+        name
+        for name in ("pyproject.toml", "package.json", "go.mod", "Cargo.toml", "requirements.txt")
+        if (root / name).is_file()
+    ]
 
 
 def summarize_entries(entries: list[dict], top: int) -> dict:
@@ -168,7 +184,7 @@ def summarize_entries(entries: list[dict], top: int) -> dict:
         by_top[top_dir][0] += 1
         by_top[top_dir][1] += sz
 
-        ext = parts[-1].rsplit(".", 1)[-1].lower() if "." in parts[-1] else "(none)"
+        ext = get_ext(parts[-1]) or "(none)"
         by_ext[ext][0] += 1
         by_ext[ext][1] += sz
 
@@ -227,7 +243,7 @@ def scan_local(root: Path, top: int) -> dict:
         for dp, dns, fns in os.walk(root):
             dns[:] = [d for d in dns if d not in SKIP_DIRS]
             for fn in fns:
-                rel_paths.append(str(Path(dp, fn).relative_to(root)))
+                rel_paths.append(Path(dp, fn).relative_to(root).as_posix())
 
     entries = []
     for rel in rel_paths:
@@ -242,7 +258,8 @@ def scan_local(root: Path, top: int) -> dict:
         if classify(rel) in ("code", "test", "doc") and sz <= 2 * 1024 * 1024:
             try:
                 with p.open("rb") as f:
-                    lines = f.read().count(b"\n") + 1
+                    raw = f.read()
+                lines = raw.count(b"\n") + (1 if raw and not raw.endswith(b"\n") else 0)
             except OSError:
                 pass
         entries.append({"path": rel, "bytes": sz, "lines": lines})
@@ -252,7 +269,7 @@ def scan_local(root: Path, top: int) -> dict:
         "target": str(root),
         **summarize_entries(entries, top),
         "bloated_python_functions": scan_python_ast(root, rel_paths, top),
-        "manifests": list(read_manifests(root).keys()),
+        "manifests": find_manifests(root),
     }
 
     if is_git and is_git.strip() == "true":
@@ -289,7 +306,7 @@ def scan_github(slug: str, top: int) -> dict:
     tree = gh_json(f"repos/{slug}/git/trees/{branch}?recursive=1") or {}
     commits = gh_json(f"repos/{slug}/commits?per_page=30") or []
     contribs = gh_json(f"repos/{slug}/contributors?per_page=10") or []
-    issues = gh_json(f"repos/{slug}/issues?state=open&per_page=15") or []
+    issues = gh_json(f"repos/{slug}/issues?state=open&per_page=50") or []
 
     entries = [
         {"path": item["path"], "bytes": item.get("size", 0), "lines": 0}
