@@ -11,6 +11,12 @@ Vendor-neutral: works in **Claude Code**, **Antigravity**, **Codex**, and **Devi
 
 > Do not run on repositories containing patient data, secrets, or restricted data: inspected excerpts go to your LLM.
 
+## Why this exists
+
+Coding agents dropped the marginal cost of writing code to zero — without dropping the cost of reading or maintaining it. Left unchecked, agents fall into a predictable loop: **defensive over-engineering** (handling imagined edge cases), **bureaucratic abstraction** (multi-mode frameworks and 30 KB rule walls), **reinvented wheels** (training rewards self-contained implementations over checking stdlib/deps), and **over-testing** that welds bad architecture in place.
+
+`is-my-code-shit` is the 10-second counter-weight: run it with a **different model** than the one that wrote the code, and let it cut.
+
 ## Quick Start
 
 ### Standalone X-ray (no AI needed)
